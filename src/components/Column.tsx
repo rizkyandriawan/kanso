@@ -1,0 +1,407 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react'
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
+import {
+  CircleCheckBig,
+  Ellipsis,
+  Eye,
+  GripVertical,
+  Inbox,
+  Layers,
+  LoaderCircle,
+  PencilLine,
+  Plus,
+  SearchX,
+  Sparkles,
+  Trash2,
+  type LucideIcon,
+} from 'lucide-react'
+import type { Card, Column, ColumnIcon } from '../types'
+import { LABEL_LIST } from '../data/seed'
+import { useClickOutside } from '../hooks/useClickOutside'
+import { playSound } from '../lib/sound'
+import { CardView, SortableCard } from './Card'
+
+const COLUMN_ICONS: Record<ColumnIcon, LucideIcon> = {
+  inbox: Inbox,
+  loader: LoaderCircle,
+  eye: Eye,
+  check: CircleCheckBig,
+  layers: Layers,
+}
+
+interface ColumnProps {
+  column: Column
+  cards: Card[]
+  totalCount: number
+  filterActive: boolean
+  onOpenCard: (cardId: string) => void
+  onQuickAdd: (columnId: string, title: string, labelId: string) => void
+  onRename: (columnId: string, title: string) => void
+  onDelete: (columnId: string) => void
+}
+
+function resizeComposer(el: HTMLTextAreaElement) {
+  el.style.height = 'auto'
+  el.style.height = `${Math.min(el.scrollHeight, 132)}px`
+}
+
+export function Column({
+  column,
+  cards,
+  totalCount,
+  filterActive,
+  onOpenCard,
+  onQuickAdd,
+  onRename,
+  onDelete,
+}: ColumnProps) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+    isOver,
+  } = useSortable({ id: column.id, data: { type: 'column' } })
+
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [renaming, setRenaming] = useState(false)
+  const [renameValue, setRenameValue] = useState(column.title)
+  const [composerOpen, setComposerOpen] = useState(false)
+  const [draftTitle, setDraftTitle] = useState('')
+  const [draftLabelId, setDraftLabelId] = useState('product')
+  const menuRef = useRef<HTMLDivElement>(null)
+  const composerRef = useRef<HTMLTextAreaElement>(null)
+  const composerWrapRef = useRef<HTMLDivElement>(null)
+
+  useClickOutside(menuRef, () => setMenuOpen(false), menuOpen)
+
+  useEffect(() => {
+    if (!composerOpen) return
+    const timer = window.setTimeout(() => {
+      composerRef.current?.focus()
+      composerWrapRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    }, 50)
+    return () => window.clearTimeout(timer)
+  }, [composerOpen])
+
+  const Icon = COLUMN_ICONS[column.icon] ?? Layers
+  const isDone = column.icon === 'check'
+  const style = {
+    '--col-color': column.accent,
+    transform: CSS.Translate.toString(transform),
+    transition,
+  } as CSSProperties
+
+  const openComposer = () => {
+    playSound('tap')
+    setComposerOpen(true)
+    setRenaming(false)
+    setMenuOpen(false)
+  }
+
+  const closeComposer = () => {
+    setComposerOpen(false)
+    setDraftTitle('')
+    if (composerRef.current) composerRef.current.style.height = ''
+  }
+
+  const submitQuickAdd = () => {
+    const title = draftTitle.trim()
+    if (!title) {
+      composerRef.current?.focus()
+      return
+    }
+    onQuickAdd(column.id, title, draftLabelId)
+    setDraftTitle('')
+    if (composerRef.current) {
+      composerRef.current.style.height = ''
+      composerRef.current.focus()
+    }
+  }
+
+  const commitRename = () => {
+    const next = renameValue.trim()
+    setRenaming(false)
+    if (next && next !== column.title) onRename(column.id, next)
+    else setRenameValue(column.title)
+  }
+
+  const handleComposerKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault()
+      submitQuickAdd()
+    } else if (event.key === 'Escape') {
+      event.stopPropagation()
+      closeComposer()
+    }
+  }
+
+  const handleRenameKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') {
+      event.stopPropagation()
+      setRenameValue(column.title)
+      setRenaming(false)
+    }
+  }
+
+  const handleRenameSubmit = (event: FormEvent) => {
+    event.preventDefault()
+    commitRename()
+  }
+
+  return (
+    <section
+      ref={setNodeRef}
+      style={style}
+      className={`column${isDragging ? ' is-dragging' : ''}${isOver ? ' is-over' : ''}`}
+      aria-labelledby={`col-title-${column.id}`}
+    >
+      <header className="col-head">
+        <button
+          type="button"
+          ref={setActivatorNodeRef}
+          className="col-grip"
+          {...attributes}
+          {...listeners}
+          aria-label={`Drag to reorder the ${column.title} lane`}
+          title="Drag to reorder lane"
+        >
+          <GripVertical size={16} strokeWidth={2.2} aria-hidden="true" />
+        </button>
+        <span className="col-icon" aria-hidden="true">
+          <Icon size={16} strokeWidth={2.3} />
+        </span>
+        {renaming ? (
+          <form className="col-rename" onSubmit={handleRenameSubmit}>
+            <input
+              autoFocus
+              value={renameValue}
+              onChange={(event) => setRenameValue(event.target.value)}
+              onBlur={commitRename}
+              onKeyDown={handleRenameKey}
+              aria-label="Section name"
+              maxLength={28}
+            />
+          </form>
+        ) : (
+          <h2 className="col-title" id={`col-title-${column.id}`} title={column.title}>
+            {column.title}
+          </h2>
+        )}
+        <span className="col-count" aria-label={`${totalCount} tasks in ${column.title}`}>
+          {filterActive ? `${cards.length}/${totalCount}` : totalCount}
+        </span>
+        <div className="col-actions">
+          <button
+            type="button"
+            className={`col-action${composerOpen ? ' is-active' : ''}`}
+            onClick={openComposer}
+            aria-label={`Add task to ${column.title}`}
+            title="Add task"
+          >
+            <Plus size={17} strokeWidth={2.4} aria-hidden="true" />
+          </button>
+          <div className="menu-wrap" ref={menuRef}>
+            <button
+              type="button"
+              className={`col-action${menuOpen ? ' is-active' : ''}`}
+              onClick={() => {
+                playSound('tap')
+                setMenuOpen((open) => !open)
+              }}
+              aria-label={`${column.title} options`}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              title="Lane options"
+            >
+              <Ellipsis size={17} strokeWidth={2.2} aria-hidden="true" />
+            </button>
+            {menuOpen && (
+              <div className="popover-menu align-right" role="menu">
+                <button
+                  type="button"
+                  className="menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    setRenameValue(column.title)
+                    setRenaming(true)
+                    playSound('tap')
+                  }}
+                >
+                  <PencilLine size={15} strokeWidth={2.2} aria-hidden="true" />
+                  Rename section
+                </button>
+                <button
+                  type="button"
+                  className="menu-item is-danger"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    onDelete(column.id)
+                  }}
+                >
+                  <Trash2 size={15} strokeWidth={2.2} aria-hidden="true" />
+                  Delete section
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <SortableContext items={cards.map((card) => card.id)} strategy={verticalListSortingStrategy}>
+        <div className="col-cards">
+          {cards.map((card, index) => (
+            <SortableCard
+              key={card.id}
+              card={card}
+              isDone={isDone}
+              index={index}
+              onOpen={onOpenCard}
+            />
+          ))}
+
+          {cards.length === 0 && !composerOpen && (
+            <div className="col-empty">
+              {filterActive && totalCount > 0 ? (
+                <>
+                  <SearchX size={20} strokeWidth={2} aria-hidden="true" />
+                  <p>No matches in this lane</p>
+                  <span>Try clearing a filter.</span>
+                </>
+              ) : isDone ? (
+                <>
+                  <Sparkles size={20} strokeWidth={2} aria-hidden="true" />
+                  <p>Nothing shipped yet</p>
+                  <span>Drop a finished task here to celebrate.</span>
+                </>
+              ) : (
+                <>
+                  <Icon size={20} strokeWidth={2} aria-hidden="true" />
+                  <p>This lane is clear</p>
+                  <span>Drop a task here or add a new one.</span>
+                </>
+              )}
+            </div>
+          )}
+
+          {composerOpen && (
+            <div className="composer" ref={composerWrapRef}>
+              <textarea
+                ref={composerRef}
+                className="composer-input"
+                rows={2}
+                placeholder="What needs to get done?"
+                value={draftTitle}
+                onChange={(event) => {
+                  setDraftTitle(event.target.value)
+                  resizeComposer(event.currentTarget)
+                }}
+                onKeyDown={handleComposerKey}
+                aria-label={`Task title for ${column.title}`}
+                maxLength={140}
+              />
+              <div className="composer-row">
+                <div className="composer-labels" role="group" aria-label="Choose a label">
+                  {LABEL_LIST.map((label) => (
+                    <button
+                      key={label.id}
+                      type="button"
+                      className={`label-dot-btn${draftLabelId === label.id ? ' is-active' : ''}`}
+                      style={{ '--dot-color': label.color } as CSSProperties}
+                      onClick={() => {
+                        setDraftLabelId(label.id)
+                        playSound('tap')
+                      }}
+                      aria-label={label.name}
+                      aria-pressed={draftLabelId === label.id}
+                      title={label.name}
+                    >
+                      <span />
+                    </button>
+                  ))}
+                </div>
+                <span className="composer-hint">↵ to add</span>
+              </div>
+              <div className="composer-actions">
+                <button type="button" className="btn-ghost btn-sm" onClick={closeComposer}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={submitQuickAdd}
+                  disabled={!draftTitle.trim()}
+                >
+                  Add task
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </SortableContext>
+
+      <footer className="col-foot">
+        <button type="button" className="col-add-btn" onClick={openComposer}>
+          <span className="col-add-icon" aria-hidden="true">
+            <Plus size={15} strokeWidth={2.5} />
+          </span>
+          Add a task
+        </button>
+      </footer>
+    </section>
+  )
+}
+
+interface ColumnPreviewProps {
+  column: Column
+  cards: Card[]
+}
+
+export function ColumnPreview({ column, cards }: ColumnPreviewProps) {
+  const Icon = COLUMN_ICONS[column.icon] ?? Layers
+  const isDone = column.icon === 'check'
+  return (
+    <section
+      className="column column-preview"
+      style={{ '--col-color': column.accent } as CSSProperties}
+      aria-hidden="true"
+    >
+      <header className="col-head">
+        <span className="col-grip is-static">
+          <GripVertical size={16} strokeWidth={2.2} />
+        </span>
+        <span className="col-icon">
+          <Icon size={16} strokeWidth={2.3} />
+        </span>
+        <h2 className="col-title">{column.title}</h2>
+        <span className="col-count">{column.cardIds.length}</span>
+      </header>
+      <div className="col-cards">
+        {cards.map((card) => (
+          <CardView key={card.id} card={card} isDone={isDone} overlay />
+        ))}
+      </div>
+      <footer className="col-foot">
+        <div className="col-add-btn is-static">
+          <span className="col-add-icon">
+            <Plus size={15} strokeWidth={2.5} />
+          </span>
+          Add a task
+        </div>
+      </footer>
+    </section>
+  )
+}
