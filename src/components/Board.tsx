@@ -32,6 +32,7 @@ interface BoardProps {
   setBoard: Dispatch<SetStateAction<BoardState>>
   matches: (card: Card) => boolean
   filterActive: boolean
+  filterKey: string
   leavingCardIds: Set<string>
   leavingColumnIds: Set<string>
   onOpenCard: (cardId: string) => void
@@ -104,6 +105,7 @@ export function Board({
   setBoard,
   matches,
   filterActive,
+  filterKey,
   leavingCardIds,
   leavingColumnIds,
   onOpenCard,
@@ -330,6 +332,7 @@ export function Board({
                 cards={cards}
                 totalCount={column.cardIds.length}
                 filterActive={filterActive}
+                filterKey={filterKey}
                 leaving={leavingColumnIds.has(column.id)}
                 leavingCardIds={leavingCardIds}
                 pullUp={pullUps[column.id]}

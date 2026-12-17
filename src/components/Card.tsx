@@ -161,21 +161,41 @@ export function CardView({
   )
 }
 
+export const CARD_FILTER_ENTER_MS = 300
+export const CARD_FILTER_STAGGER_MS = 26
+export const CARD_FILTER_MAX_ORDER = 5
+
 interface SortableCardProps {
   card: Card
   isDone: boolean
   index: number
   onOpen: (cardId: string) => void
   leaving?: boolean
+  filterLeaving?: boolean
+  enterOrder?: number
 }
 
-export function SortableCard({ card, isDone, index, onOpen, leaving = false }: SortableCardProps) {
+export function SortableCard({
+  card,
+  isDone,
+  index,
+  onOpen,
+  leaving = false,
+  filterLeaving = false,
+  enterOrder,
+}: SortableCardProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging, isOver } =
-    useSortable({ id: card.id, data: { type: 'card' } })
+    useSortable({ id: card.id, data: { type: 'card' }, disabled: filterLeaving })
 
   const style = {
     transform: CSS.Translate.toString(transform),
     transition,
+    ...(enterOrder !== undefined
+      ? {
+          '--card-in-duration': `${CARD_FILTER_ENTER_MS}ms`,
+          '--card-in-delay': `${enterOrder * CARD_FILTER_STAGGER_MS}ms`,
+        }
+      : {}),
   } as CSSProperties
 
   return (
@@ -183,11 +203,11 @@ export function SortableCard({ card, isDone, index, onOpen, leaving = false }: S
       ref={setNodeRef}
       style={style}
       data-card-id={card.id}
-      className={`card-slot${isDragging ? ' is-dragging' : ''}${isOver && !isDragging ? ' is-over' : ''}${leaving ? ' is-leaving' : ''}`}
+      className={`card-slot${isDragging ? ' is-dragging' : ''}${isOver && !isDragging ? ' is-over' : ''}${leaving ? ' is-leaving' : ''}${filterLeaving ? ' is-filter-leaving' : ''}`}
       {...attributes}
       {...listeners}
       onClick={() => {
-        if (!isDragging && !leaving) onOpen(card.id)
+        if (!isDragging && !leaving && !filterLeaving) onOpen(card.id)
       }}
     >
       <CardView card={card} isDone={isDone} index={index} onOpen={onOpen} />

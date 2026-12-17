@@ -185,6 +185,7 @@ export default function App() {
   )
 
   const filterActive = query.trim().length > 0 || activeLabels.length > 0
+  const filterKey = `${query}\u0000${activeLabels.join('|')}`
   const matches = useCallback(
     (card: Card) => matchesFilters(card, query, activeLabels),
     [query, activeLabels],
@@ -636,6 +637,7 @@ export default function App() {
           setBoard={setBoard}
           matches={matches}
           filterActive={filterActive}
+          filterKey={filterKey}
           leavingCardIds={leavingCards}
           leavingColumnIds={leavingColumns}
           onOpenCard={openCard}

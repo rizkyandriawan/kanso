@@ -1846,8 +1846,8 @@ kbd {
     box-shadow 0.28s cubic-bezier(0.2, 0.8, 0.2, 1),
     border-color 0.2s,
     opacity 0.2s;
-  animation: cardIn 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
-  animation-delay: calc(var(--card-index, 0) * 55ms + 90ms);
+  animation: cardIn var(--card-in-duration, 0.5s) cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation-delay: var(--card-in-delay, calc(var(--card-index, 0) * 55ms + 90ms));
 }
 
 .card-slot:hover .card {
@@ -3686,6 +3686,14 @@ kbd {
 
 .card-slot.is-leaving {
   pointer-events: none;
+  animation: cardOut 0.16s cubic-bezier(0.4, 0, 0.8, 0.6) forwards;
+}
+
+.card-slot.is-filter-leaving {
+  pointer-events: none;
+}
+
+.card-slot.is-filter-leaving .card {
   animation: cardOut 0.16s cubic-bezier(0.4, 0, 0.8, 0.6) forwards;
 }
 

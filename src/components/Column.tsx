@@ -29,7 +29,7 @@ import { LABEL_LIST } from '../data/seed'
 import { useClickOutside } from '../hooks/useClickOutside'
 import { usePresence } from '../hooks/usePresence'
 import { playSound } from '../lib/sound'
-import { CardView, SortableCard } from './Card'
+import { CardView, SortableCard, CARD_FILTER_ENTER_MS, CARD_FILTER_MAX_ORDER, CARD_FILTER_STAGGER_MS } from './Card'
 
 const COLUMN_ICONS: Record<ColumnIcon, LucideIcon> = {
   inbox: Inbox,
@@ -39,11 +39,29 @@ const COLUMN_ICONS: Record<ColumnIcon, LucideIcon> = {
   layers: Layers,
 }
 
+const FILTER_EXIT_MS = 180
+
+interface FilterMotionEvent {
+  entering: string[]
+  leaving: string[]
+}
+
+interface FilterView {
+  filterKey: string
+  matchKey: string
+  matchIds: string[]
+  knownCards: Record<string, Card>
+  leaving: Record<string, Card>
+  enterOrders: Record<string, number>
+  motionEvent: FilterMotionEvent | null
+}
+
 interface ColumnProps {
   column: Column
   cards: Card[]
   totalCount: number
   filterActive: boolean
+  filterKey: string
   leaving: boolean
   leavingCardIds: Set<string>
   pullUp?: CardPullUp
@@ -63,6 +81,7 @@ export function Column({
   cards,
   totalCount,
   filterActive,
+  filterKey,
   leaving,
   leavingCardIds,
   pullUp,
@@ -93,10 +112,253 @@ export function Column({
   const composerWrapRef = useRef<HTMLDivElement>(null)
   const cardsRef = useRef<HTMLDivElement>(null)
   const lastPullUpNonce = useRef(0)
+  const filterAnimsRef = useRef(new Map<string, Animation>())
+  const filterTimersRef = useRef(new Map<string, number>())
+  const handledFilterEventRef = useRef<FilterMotionEvent | null>(null)
 
   useClickOutside(menuRef, () => setMenuOpen(false), menuOpen)
   const { mounted: menuMounted, closing: menuClosing } = usePresence(menuOpen, 120)
   const { mounted: composerMounted, closing: composerClosing } = usePresence(composerOpen, 160)
+
+  const initialMatchIds = cards.map((card) => card.id)
+  const matchKey = initialMatchIds.join('\u0000')
+  const [filterView, setFilterView] = useState<FilterView>(() => ({
+    filterKey,
+    matchKey,
+    matchIds: initialMatchIds,
+    knownCards: Object.fromEntries(cards.map((card) => [card.id, card])),
+    leaving: {},
+    enterOrders: {},
+    motionEvent: null,
+  }))
+
+  let view = filterView
+  if (view.filterKey !== filterKey) {
+    const prevMatchIds = view.matchIds
+    const nextMatchIds = cards.map((card) => card.id)
+    const nextMatchSet = new Set(nextMatchIds)
+    const prevMatchSet = new Set(prevMatchIds)
+    const columnIds = new Set(column.cardIds)
+    const knownCards = { ...view.knownCards }
+    for (const card of cards) knownCards[card.id] = card
+
+    const newLeaving: Record<string, Card> = {}
+    for (const [id, snapshot] of Object.entries(view.leaving)) {
+      if (!nextMatchSet.has(id) && columnIds.has(id)) {
+        newLeaving[id] = knownCards[id] ?? snapshot
+      }
+    }
+
+    const entering: string[] = []
+    for (const id of nextMatchIds) {
+      if (!prevMatchSet.has(id)) entering.push(id)
+    }
+    const leaving: string[] = []
+    for (const id of prevMatchIds) {
+      if (nextMatchSet.has(id) || !columnIds.has(id)) continue
+      const card = knownCards[id]
+      if (!card) continue
+      if (!(id in view.leaving)) leaving.push(id)
+      newLeaving[id] = card
+    }
+    for (const id of entering) {
+      if (id in newLeaving) {
+        delete newLeaving[id]
+        const leavingIndex = leaving.indexOf(id)
+        if (leavingIndex >= 0) leaving.splice(leavingIndex, 1)
+      }
+    }
+
+    const enterOrders: Record<string, number> = {}
+    nextMatchIds.forEach((id, index) => {
+      if (!prevMatchSet.has(id)) {
+        enterOrders[id] = id in view.leaving ? 0 : Math.min(index, CARD_FILTER_MAX_ORDER)
+      } else if (view.enterOrders[id] !== undefined) {
+        enterOrders[id] = view.enterOrders[id]
+      }
+    })
+
+    const motionEvent =
+      entering.length > 0 || leaving.length > 0 ? { entering, leaving } : null
+    view = {
+      filterKey,
+      matchKey,
+      matchIds: nextMatchIds,
+      knownCards,
+      leaving: newLeaving,
+      enterOrders,
+      motionEvent,
+    }
+    setFilterView(view)
+  } else if (view.matchKey !== matchKey) {
+    const nextMatchIds = cards.map((card) => card.id)
+    const nextMatchSet = new Set(nextMatchIds)
+    const knownCards = { ...view.knownCards }
+    for (const card of cards) knownCards[card.id] = card
+    const leaving: Record<string, Card> = {}
+    for (const [id, snapshot] of Object.entries(view.leaving)) {
+      if (!column.cardIds.includes(id)) continue
+      leaving[id] = nextMatchSet.has(id) ? snapshot : knownCards[id] ?? snapshot
+    }
+    const enterOrders: Record<string, number> = {}
+    for (const id of nextMatchIds) {
+      if (view.enterOrders[id] !== undefined) enterOrders[id] = view.enterOrders[id]
+    }
+    view = {
+      filterKey,
+      matchKey,
+      matchIds: nextMatchIds,
+      knownCards,
+      leaving,
+      enterOrders,
+      motionEvent: null,
+    }
+    setFilterView(view)
+  }
+
+  useLayoutEffect(() => {
+    const timers = filterTimersRef.current
+    for (const [id, timer] of timers) {
+      if (!(id in view.leaving)) {
+        window.clearTimeout(timer)
+        timers.delete(id)
+      }
+    }
+
+    const motionEvent = view.motionEvent
+    if (!motionEvent || handledFilterEventRef.current === motionEvent) return
+    handledFilterEventRef.current = motionEvent
+
+    const container = cardsRef.current
+    if (!container) return
+    const reduce = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+    const gap = Number.parseFloat(getComputedStyle(container).rowGap) || 0
+    const anims = filterAnimsRef.current
+    const slotFor = (id: string) =>
+      Array.from(
+        container.querySelectorAll<HTMLElement>(':scope > .card-slot'),
+      ).find((slot) => slot.dataset.cardId === id)
+
+    for (const id of motionEvent.entering) {
+      const pendingTimer = timers.get(id)
+      if (pendingTimer !== undefined) {
+        window.clearTimeout(pendingTimer)
+        timers.delete(id)
+      }
+      const slot = slotFor(id)
+      const existing = anims.get(id)
+      if (!slot) {
+        existing?.cancel()
+        anims.delete(id)
+        continue
+      }
+      if (reduce) {
+        existing?.cancel()
+        anims.delete(id)
+        slot.style.overflow = ''
+        continue
+      }
+      let startHeight = 0
+      let startMargin = -gap
+      if (existing) {
+        startHeight = slot.getBoundingClientRect().height
+        const margin = Number.parseFloat(getComputedStyle(slot).marginBottom)
+        startMargin = Number.isFinite(margin) ? margin : 0
+        existing.cancel()
+        anims.delete(id)
+      }
+      const targetHeight = slot.getBoundingClientRect().height
+      if (targetHeight <= 0) continue
+      const order = view.enterOrders[id] ?? 0
+      const delay = existing ? 0 : order * CARD_FILTER_STAGGER_MS
+      slot.style.overflow = 'hidden'
+      const anim = slot.animate(
+        [
+          { height: `${Math.max(0, startHeight)}px`, marginBottom: `${startMargin}px` },
+          { height: `${targetHeight}px`, marginBottom: '0px' },
+        ],
+        {
+          duration: CARD_FILTER_ENTER_MS,
+          delay,
+          easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+          fill: 'both',
+        },
+      )
+      anims.set(id, anim)
+      anim.finished
+        .then(() => {
+          if (anims.get(id) !== anim) return
+          anims.delete(id)
+          anim.cancel()
+          slot.style.overflow = ''
+        })
+        .catch(() => {})
+    }
+
+    for (const id of motionEvent.leaving) {
+      const slot = slotFor(id)
+      const existing = anims.get(id)
+      if (slot && !reduce) {
+        const startHeight = slot.getBoundingClientRect().height
+        const margin = Number.parseFloat(getComputedStyle(slot).marginBottom)
+        const startMargin = Number.isFinite(margin) ? margin : 0
+        existing?.cancel()
+        anims.delete(id)
+        slot.style.overflow = 'hidden'
+        const anim = slot.animate(
+          [
+            { height: `${startHeight}px`, marginBottom: `${startMargin}px` },
+            { height: '0px', marginBottom: `${-gap}px` },
+          ],
+          {
+            duration: FILTER_EXIT_MS,
+            easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+            fill: 'forwards',
+          },
+        )
+        anims.set(id, anim)
+      } else {
+        existing?.cancel()
+        anims.delete(id)
+        if (slot) slot.style.overflow = ''
+      }
+
+      const oldTimer = timers.get(id)
+      if (oldTimer !== undefined) window.clearTimeout(oldTimer)
+      const timer = window.setTimeout(
+        () => {
+          timers.delete(id)
+          const anim = anims.get(id)
+          if (anim) {
+            anim.cancel()
+            anims.delete(id)
+          }
+          const stale = slotFor(id)
+          if (stale) stale.style.overflow = ''
+          setFilterView((prev) => {
+            if (!(id in prev.leaving)) return prev
+            const leaving = { ...prev.leaving }
+            delete leaving[id]
+            const enterOrders = { ...prev.enterOrders }
+            delete enterOrders[id]
+            return { ...prev, leaving, enterOrders, motionEvent: null }
+          })
+        },
+        reduce ? 0 : FILTER_EXIT_MS + 30,
+      )
+      timers.set(id, timer)
+    }
+  }, [view])
+
+  useEffect(
+    () => () => {
+      for (const timer of filterTimersRef.current.values()) window.clearTimeout(timer)
+      filterTimersRef.current.clear()
+      for (const anim of filterAnimsRef.current.values()) anim.cancel()
+      filterAnimsRef.current.clear()
+    },
+    [],
+  )
 
   useLayoutEffect(() => {
     if (!pullUp || pullUp.nonce === lastPullUpNonce.current) return
@@ -199,6 +461,13 @@ export function Column({
   const handleRenameSubmit = (event: FormEvent) => {
     event.preventDefault()
     commitRename()
+  }
+
+  const currentCards = new Map(cards.map((card) => [card.id, card]))
+  const displayedCards: Card[] = []
+  for (const id of column.cardIds) {
+    const card = currentCards.get(id) ?? view.leaving[id]
+    if (card) displayedCards.push(card)
   }
 
   return (
@@ -305,9 +574,12 @@ export function Column({
         </div>
       </header>
 
-      <SortableContext items={cards.map((card) => card.id)} strategy={verticalListSortingStrategy}>
+      <SortableContext
+        items={displayedCards.map((card) => card.id)}
+        strategy={verticalListSortingStrategy}
+      >
         <div className="col-cards" ref={cardsRef}>
-          {cards.map((card, index) => (
+          {displayedCards.map((card, index) => (
             <SortableCard
               key={card.id}
               card={card}
@@ -315,10 +587,12 @@ export function Column({
               index={index}
               onOpen={onOpenCard}
               leaving={leavingCardIds.has(card.id)}
+              filterLeaving={card.id in view.leaving}
+              enterOrder={view.enterOrders[card.id]}
             />
           ))}
 
-          {cards.length === 0 && !composerOpen && !composerMounted && (
+          {displayedCards.length === 0 && !composerOpen && !composerMounted && (
             <div className="col-empty">
               {filterActive && totalCount > 0 ? (
                 <>
