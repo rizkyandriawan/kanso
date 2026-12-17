@@ -48,6 +48,7 @@ interface CardDrawerProps {
   onMove: (cardId: string, columnId: string) => void
   onDelete: (cardId: string) => void
   onCelebrate: (x: number, y: number) => void
+  closing?: boolean
 }
 
 function autoGrow(el: HTMLTextAreaElement | null, minHeight = 0) {
@@ -76,6 +77,7 @@ export function CardDrawer({
   onMove,
   onDelete,
   onCelebrate,
+  closing = false,
 }: CardDrawerProps) {
   const isNew = mode === 'new'
   const [draft, setDraft] = useState<Card>(() => (card ? cloneCard(card) : createBlankCard()))
@@ -102,7 +104,10 @@ export function CardDrawer({
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null
     const previousOverflow = document.body.style.overflow
+    const previousPaddingRight = document.body.style.paddingRight
+    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth
     document.body.style.overflow = 'hidden'
+    if (scrollbarWidth > 0) document.body.style.paddingRight = `${scrollbarWidth}px`
     autoGrow(titleRef.current)
     autoGrow(descRef.current, 88)
 
@@ -119,6 +124,7 @@ export function CardDrawer({
     return () => {
       window.clearTimeout(timer)
       document.body.style.overflow = previousOverflow
+      document.body.style.paddingRight = previousPaddingRight
       previousFocus?.focus?.({ preventScroll: true })
     }
   }, [isNew])
@@ -240,7 +246,7 @@ export function CardDrawer({
   }
 
   return (
-    <div className="drawer-layer">
+    <div className={`drawer-layer${closing ? ' is-closing' : ''}`}>
       <div className="drawer-backdrop" onClick={onClose} aria-hidden="true" />
       <aside
         ref={panelRef}

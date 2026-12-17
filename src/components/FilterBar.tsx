@@ -2,6 +2,7 @@ import { useRef, useState, type CSSProperties } from 'react'
 import { Ellipsis, GripVertical, LayoutGrid, RotateCcw, X } from 'lucide-react'
 import { LABEL_LIST } from '../data/seed'
 import { useClickOutside } from '../hooks/useClickOutside'
+import { usePresence } from '../hooks/usePresence'
 import { playSound } from '../lib/sound'
 
 interface FilterBarProps {
@@ -30,6 +31,7 @@ export function FilterBar({
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   useClickOutside(menuRef, () => setMenuOpen(false), menuOpen)
+  const { mounted: menuMounted, closing: menuClosing } = usePresence(menuOpen, 120)
   const allActive = activeLabels.length === 0
 
   return (
@@ -111,8 +113,11 @@ export function FilterBar({
           >
             <Ellipsis size={18} strokeWidth={2.2} aria-hidden="true" />
           </button>
-          {menuOpen && (
-            <div className="popover-menu align-right" role="menu">
+          {menuMounted && (
+            <div
+              className={`popover-menu align-right${menuClosing ? ' is-closing' : ''}`}
+              role="menu"
+            >
               <button
                 type="button"
                 className="menu-item"

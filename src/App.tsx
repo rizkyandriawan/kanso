@@ -52,6 +52,25 @@ type DocumentWithTransitions = Document & {
   startViewTransition?: (callback: () => void) => ViewTransition
 }
 
+const DRAWER_EXIT_MS = 220
+const TOAST_EXIT_MS = 180
+const CARD_EXIT_MS = 160
+const COLUMN_EXIT_MS = 180
+
+function setLeavingFlag(
+  update: (updater: (prev: Set<string>) => Set<string>) => void,
+  id: string,
+  leaving: boolean,
+) {
+  update((prev) => {
+    if (prev.has(id) === leaving) return prev
+    const next = new Set(prev)
+    if (leaving) next.add(id)
+    else next.delete(id)
+    return next
+  })
+}
+
 export default function App() {
   const [board, setBoard] = useState<BoardState>(() => loadBoard())
   const [theme, setTheme] = useState<Theme>(() => loadTheme())
@@ -59,9 +78,17 @@ export default function App() {
   const [query, setQuery] = useState('')
   const [activeLabels, setActiveLabels] = useState<string[]>([])
   const [editor, setEditor] = useState<EditorState>(null)
+  const [editorClosing, setEditorClosing] = useState(false)
+  const [leavingCards, setLeavingCards] = useState<Set<string>>(() => new Set())
+  const [leavingColumns, setLeavingColumns] = useState<Set<string>>(() => new Set())
   const [toasts, setToasts] = useState<ToastItem[]>([])
   const [bursts, setBursts] = useState<Burst[]>([])
   const searchRef = useRef<HTMLInputElement>(null)
+  const editorTimer = useRef<number | null>(null)
+  const leavingToasts = useRef(new Set<string>())
+  const toastRemovalTimers = useRef(new Map<string, number>())
+  const cardRemovalTimers = useRef(new Map<string, number>())
+  const columnRemovalTimers = useRef(new Map<string, number>())
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -82,8 +109,30 @@ export default function App() {
     saveSound(soundOn)
   }, [soundOn])
 
+  useEffect(() => {
+    const toastTimers = toastRemovalTimers.current
+    const cardTimers = cardRemovalTimers.current
+    const columnTimers = columnRemovalTimers.current
+    return () => {
+      if (editorTimer.current !== null) window.clearTimeout(editorTimer.current)
+      for (const timer of toastTimers.values()) window.clearTimeout(timer)
+      for (const timer of cardTimers.values()) window.clearTimeout(timer)
+      for (const timer of columnTimers.values()) window.clearTimeout(timer)
+    }
+  }, [])
+
   const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((toast) => toast.id !== id))
+    if (leavingToasts.current.has(id)) return
+    leavingToasts.current.add(id)
+    setToasts((prev) =>
+      prev.map((toast) => (toast.id === id ? { ...toast, leaving: true } : toast)),
+    )
+    const timer = window.setTimeout(() => {
+      toastRemovalTimers.current.delete(id)
+      leavingToasts.current.delete(id)
+      setToasts((prev) => prev.filter((toast) => toast.id !== id))
+    }, TOAST_EXIT_MS)
+    toastRemovalTimers.current.set(id, timer)
   }, [])
 
   const showToast = useCallback(
@@ -195,15 +244,37 @@ export default function App() {
     if (next) playSound('toggle')
   }
 
-  const openCard = useCallback((cardId: string) => {
-    playSound('open')
-    setEditor({ mode: 'edit', cardId })
+  const openEditor = useCallback((next: EditorState) => {
+    if (editorTimer.current !== null) {
+      window.clearTimeout(editorTimer.current)
+      editorTimer.current = null
+    }
+    setEditorClosing(false)
+    setEditor(next)
   }, [])
 
-  const closeEditor = useCallback(() => {
-    playSound('close')
-    setEditor(null)
+  const dismissEditor = useCallback(() => {
+    if (editorTimer.current !== null) return false
+    setEditorClosing(true)
+    editorTimer.current = window.setTimeout(() => {
+      editorTimer.current = null
+      setEditor(null)
+      setEditorClosing(false)
+    }, DRAWER_EXIT_MS)
+    return true
   }, [])
+
+  const openCard = useCallback(
+    (cardId: string) => {
+      playSound('open')
+      openEditor({ mode: 'edit', cardId })
+    },
+    [openEditor],
+  )
+
+  const closeEditor = useCallback(() => {
+    if (dismissEditor()) playSound('close')
+  }, [dismissEditor])
 
   const handleNewTask = useCallback(() => {
     playSound('open')
@@ -219,8 +290,8 @@ export default function App() {
       }
       setBoard((prev) => ({ ...prev, columns: [...prev.columns, newColumn] }))
     }
-    setEditor({ mode: 'new', columnId })
-  }, [board.columns])
+    openEditor({ mode: 'new', columnId })
+  }, [board.columns, openEditor])
 
   const updateCard = useCallback((card: Card) => {
     setBoard((prev) =>
@@ -243,7 +314,7 @@ export default function App() {
         ),
       }
     })
-    setEditor(null)
+    dismissEditor()
     playSound('add')
     showToast('Task created', {
       description: card.title,
@@ -253,7 +324,7 @@ export default function App() {
         label: 'Open',
         onClick: () => {
           playSound('open')
-          setEditor({ mode: 'edit', cardId: card.id })
+          openEditor({ mode: 'edit', cardId: card.id })
         },
       },
     })
@@ -292,26 +363,34 @@ export default function App() {
     const card = board.cards[cardId]
     const fromColumn = findColumnOfCard(board.columns, cardId)
     if (!card || !fromColumn) {
-      setEditor(null)
+      dismissEditor()
       return
     }
     const columnId = fromColumn.id
     const fromIndex = fromColumn.cardIds.indexOf(cardId)
 
-    setBoard((prev) => {
-      const cards = { ...prev.cards }
-      delete cards[cardId]
-      return {
-        ...prev,
-        cards,
-        columns: prev.columns.map((column) =>
-          column.id === columnId
-            ? { ...column, cardIds: column.cardIds.filter((id) => id !== cardId) }
-            : column,
-        ),
-      }
-    })
-    setEditor(null)
+    setLeavingFlag(setLeavingCards, cardId, true)
+    const timer = window.setTimeout(() => {
+      cardRemovalTimers.current.delete(cardId)
+      setLeavingFlag(setLeavingCards, cardId, false)
+      setBoard((prev) => {
+        if (!prev.cards[cardId]) return prev
+        const cards = { ...prev.cards }
+        delete cards[cardId]
+        return {
+          ...prev,
+          cards,
+          columns: prev.columns.map((column) =>
+            column.id === columnId
+              ? { ...column, cardIds: column.cardIds.filter((id) => id !== cardId) }
+              : column,
+          ),
+        }
+      })
+    }, CARD_EXIT_MS)
+    cardRemovalTimers.current.set(cardId, timer)
+
+    dismissEditor()
     playSound('delete')
     showToast('Task deleted', {
       description: card.title || 'Untitled task',
@@ -320,6 +399,12 @@ export default function App() {
       action: {
         label: 'Undo',
         onClick: () => {
+          const pending = cardRemovalTimers.current.get(cardId)
+          if (pending !== undefined) {
+            window.clearTimeout(pending)
+            cardRemovalTimers.current.delete(cardId)
+            setLeavingFlag(setLeavingCards, cardId, false)
+          }
           setBoard((prev) => {
             if (prev.cards[cardId]) return prev
             const targetId = prev.columns.some((column) => column.id === columnId)
@@ -380,16 +465,24 @@ export default function App() {
       if (card) removedCards[id] = card
     }
 
-    setBoard((prev) => {
-      const cards = { ...prev.cards }
-      for (const id of column.cardIds) delete cards[id]
-      return {
-        ...prev,
-        cards,
-        columns: prev.columns.filter((item) => item.id !== columnId),
-      }
-    })
-    if (editor?.mode === 'edit' && column.cardIds.includes(editor.cardId)) setEditor(null)
+    setLeavingFlag(setLeavingColumns, columnId, true)
+    const timer = window.setTimeout(() => {
+      columnRemovalTimers.current.delete(columnId)
+      setLeavingFlag(setLeavingColumns, columnId, false)
+      setBoard((prev) => {
+        if (!prev.columns.some((item) => item.id === columnId)) return prev
+        const cards = { ...prev.cards }
+        for (const id of column.cardIds) delete cards[id]
+        return {
+          ...prev,
+          cards,
+          columns: prev.columns.filter((item) => item.id !== columnId),
+        }
+      })
+    }, COLUMN_EXIT_MS)
+    columnRemovalTimers.current.set(columnId, timer)
+
+    if (editor?.mode === 'edit' && column.cardIds.includes(editor.cardId)) dismissEditor()
     playSound('delete')
     const count = column.cardIds.length
     showToast(`Section “${column.title}” deleted`, {
@@ -400,6 +493,12 @@ export default function App() {
       action: {
         label: 'Undo',
         onClick: () => {
+          const pending = columnRemovalTimers.current.get(columnId)
+          if (pending !== undefined) {
+            window.clearTimeout(pending)
+            columnRemovalTimers.current.delete(columnId)
+            setLeavingFlag(setLeavingColumns, columnId, false)
+          }
           setBoard((prev) => {
             if (prev.columns.some((item) => item.id === columnId)) return prev
             const columns = [...prev.columns]
@@ -415,8 +514,14 @@ export default function App() {
 
   const resetDemo = () => {
     const previous = board
+    for (const timer of cardRemovalTimers.current.values()) window.clearTimeout(timer)
+    cardRemovalTimers.current.clear()
+    for (const timer of columnRemovalTimers.current.values()) window.clearTimeout(timer)
+    columnRemovalTimers.current.clear()
+    setLeavingCards(new Set())
+    setLeavingColumns(new Set())
+    openEditor(null)
     setBoard(createSeedBoard())
-    setEditor(null)
     setQuery('')
     setActiveLabels([])
     playSound('drop')
@@ -483,7 +588,9 @@ export default function App() {
   }, [editor, handleNewTask])
 
   const editingCard = editor?.mode === 'edit' ? (board.cards[editor.cardId] ?? null) : null
-  const showDrawer = Boolean(editor && (editor.mode === 'new' || editingCard))
+  const showDrawer = Boolean(
+    editor && (editorClosing || editor.mode === 'new' || editingCard),
+  )
 
   return (
     <div className="app">
@@ -529,6 +636,8 @@ export default function App() {
           setBoard={setBoard}
           matches={matches}
           filterActive={filterActive}
+          leavingCardIds={leavingCards}
+          leavingColumnIds={leavingColumns}
           onOpenCard={openCard}
           onQuickAdd={quickAddCard}
           onRenameColumn={renameColumn}
@@ -561,6 +670,7 @@ export default function App() {
           onMove={moveCardToLane}
           onDelete={deleteCard}
           onCelebrate={celebrate}
+          closing={editorClosing}
         />
       )}
 

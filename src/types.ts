@@ -75,4 +75,11 @@ export interface ToastItem {
   tone?: 'default' | 'success' | 'danger'
   action?: ToastAction
   duration?: number
+  leaving?: boolean
+}
+
+export interface CardPullUp {
+  nonce: number
+  belowIds: string[]
+  height: number
 }

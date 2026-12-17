@@ -17,7 +17,7 @@ export function Toasts({ toasts, onDismiss, onAction }: ToastsProps) {
         return (
           <div
             key={toast.id}
-            className={`toast toast-${tone}`}
+            className={`toast toast-${tone}${toast.leaving ? ' is-leaving' : ''}`}
             role="status"
             style={{ '--toast-life': `${duration}ms` } as CSSProperties}
           >

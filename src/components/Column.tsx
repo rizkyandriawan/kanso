@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -23,9 +24,10 @@ import {
   Trash2,
   type LucideIcon,
 } from 'lucide-react'
-import type { Card, Column, ColumnIcon } from '../types'
+import type { Card, CardPullUp, Column, ColumnIcon } from '../types'
 import { LABEL_LIST } from '../data/seed'
 import { useClickOutside } from '../hooks/useClickOutside'
+import { usePresence } from '../hooks/usePresence'
 import { playSound } from '../lib/sound'
 import { CardView, SortableCard } from './Card'
 
@@ -42,6 +44,9 @@ interface ColumnProps {
   cards: Card[]
   totalCount: number
   filterActive: boolean
+  leaving: boolean
+  leavingCardIds: Set<string>
+  pullUp?: CardPullUp
   onOpenCard: (cardId: string) => void
   onQuickAdd: (columnId: string, title: string, labelId: string) => void
   onRename: (columnId: string, title: string) => void
@@ -58,6 +63,9 @@ export function Column({
   cards,
   totalCount,
   filterActive,
+  leaving,
+  leavingCardIds,
+  pullUp,
   onOpenCard,
   onQuickAdd,
   onRename,
@@ -83,8 +91,39 @@ export function Column({
   const menuRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const composerWrapRef = useRef<HTMLDivElement>(null)
+  const cardsRef = useRef<HTMLDivElement>(null)
+  const lastPullUpNonce = useRef(0)
 
   useClickOutside(menuRef, () => setMenuOpen(false), menuOpen)
+  const { mounted: menuMounted, closing: menuClosing } = usePresence(menuOpen, 120)
+  const { mounted: composerMounted, closing: composerClosing } = usePresence(composerOpen, 160)
+
+  useLayoutEffect(() => {
+    if (!pullUp || pullUp.nonce === lastPullUpNonce.current) return
+    lastPullUpNonce.current = pullUp.nonce
+    const container = cardsRef.current
+    if (!container) return
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    const gap = Number.parseFloat(getComputedStyle(container).rowGap) || 0
+    const distance = pullUp.height + gap
+    if (distance <= 0) return
+    const below = new Set(pullUp.belowIds)
+    for (const slot of container.querySelectorAll<HTMLElement>(':scope > .card-slot')) {
+      if (!below.has(slot.dataset.cardId ?? '')) continue
+      slot.animate(
+        [
+          {
+            transform: `translateY(${distance}px)`,
+            offset: 0,
+            easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)',
+          },
+          { transform: 'translateY(-3px)', offset: 0.72, easing: 'ease-in-out' },
+          { transform: 'translateY(0px)', offset: 1 },
+        ],
+        { duration: 380 },
+      )
+    }
+  }, [pullUp])
 
   useEffect(() => {
     if (!composerOpen) return
@@ -105,6 +144,10 @@ export function Column({
 
   const openComposer = () => {
     playSound('tap')
+    if (!composerOpen) {
+      setDraftTitle('')
+      if (composerRef.current) composerRef.current.style.height = ''
+    }
     setComposerOpen(true)
     setRenaming(false)
     setMenuOpen(false)
@@ -112,8 +155,6 @@ export function Column({
 
   const closeComposer = () => {
     setComposerOpen(false)
-    setDraftTitle('')
-    if (composerRef.current) composerRef.current.style.height = ''
   }
 
   const submitQuickAdd = () => {
@@ -164,7 +205,7 @@ export function Column({
     <section
       ref={setNodeRef}
       style={style}
-      className={`column${isDragging ? ' is-dragging' : ''}${isOver ? ' is-over' : ''}`}
+      className={`column${isDragging ? ' is-dragging' : ''}${isOver ? ' is-over' : ''}${leaving ? ' is-leaving' : ''}`}
       aria-labelledby={`col-title-${column.id}`}
     >
       <header className="col-head">
@@ -227,8 +268,11 @@ export function Column({
             >
               <Ellipsis size={17} strokeWidth={2.2} aria-hidden="true" />
             </button>
-            {menuOpen && (
-              <div className="popover-menu align-right" role="menu">
+            {menuMounted && (
+              <div
+                className={`popover-menu align-right${menuClosing ? ' is-closing' : ''}`}
+                role="menu"
+              >
                 <button
                   type="button"
                   className="menu-item"
@@ -262,7 +306,7 @@ export function Column({
       </header>
 
       <SortableContext items={cards.map((card) => card.id)} strategy={verticalListSortingStrategy}>
-        <div className="col-cards">
+        <div className="col-cards" ref={cardsRef}>
           {cards.map((card, index) => (
             <SortableCard
               key={card.id}
@@ -270,10 +314,11 @@ export function Column({
               isDone={isDone}
               index={index}
               onOpen={onOpenCard}
+              leaving={leavingCardIds.has(card.id)}
             />
           ))}
 
-          {cards.length === 0 && !composerOpen && (
+          {cards.length === 0 && !composerOpen && !composerMounted && (
             <div className="col-empty">
               {filterActive && totalCount > 0 ? (
                 <>
@@ -297,8 +342,11 @@ export function Column({
             </div>
           )}
 
-          {composerOpen && (
-            <div className="composer" ref={composerWrapRef}>
+          {composerMounted && (
+            <div
+              className={`composer${composerClosing ? ' is-closing' : ''}`}
+              ref={composerWrapRef}
+            >
               <textarea
                 ref={composerRef}
                 className="composer-input"

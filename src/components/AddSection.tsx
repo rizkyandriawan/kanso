@@ -1,6 +1,7 @@
 import { useState, type CSSProperties, type FormEvent } from 'react'
 import { Plus, X } from 'lucide-react'
 import { SECTION_ACCENTS } from '../data/seed'
+import { usePresence } from '../hooks/usePresence'
 import { playSound } from '../lib/sound'
 
 interface AddSectionProps {
@@ -9,12 +10,13 @@ interface AddSectionProps {
 
 export function AddSection({ onAdd }: AddSectionProps) {
   const [open, setOpen] = useState(false)
+  const [hasOpened, setHasOpened] = useState(false)
   const [title, setTitle] = useState('')
   const [accent, setAccent] = useState(SECTION_ACCENTS[4].value)
+  const { mounted: formMounted, closing: formClosing } = usePresence(open, 160)
 
   const close = () => {
     setOpen(false)
-    setTitle('')
   }
 
   const handleSubmit = (event: FormEvent) => {
@@ -22,17 +24,18 @@ export function AddSection({ onAdd }: AddSectionProps) {
     const trimmed = title.trim()
     if (!trimmed) return
     onAdd(trimmed, accent)
-    setTitle('')
     setOpen(false)
   }
 
-  if (!open) {
+  if (!formMounted) {
     return (
       <button
         type="button"
-        className="add-section"
+        className={`add-section${hasOpened ? ' is-returning' : ''}`}
         onClick={() => {
           playSound('tap')
+          setTitle('')
+          setHasOpened(true)
           setOpen(true)
         }}
         aria-label="Add a new section"
@@ -46,7 +49,10 @@ export function AddSection({ onAdd }: AddSectionProps) {
   }
 
   return (
-    <form className="add-section-form" onSubmit={handleSubmit}>
+    <form
+      className={`add-section-form${formClosing ? ' is-closing' : ''}`}
+      onSubmit={handleSubmit}
+    >
       <div className="add-section-head">
         <span>New section</span>
         <button type="button" className="mini-x" onClick={close} aria-label="Cancel new section">

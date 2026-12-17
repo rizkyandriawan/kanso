@@ -166,9 +166,10 @@ interface SortableCardProps {
   isDone: boolean
   index: number
   onOpen: (cardId: string) => void
+  leaving?: boolean
 }
 
-export function SortableCard({ card, isDone, index, onOpen }: SortableCardProps) {
+export function SortableCard({ card, isDone, index, onOpen, leaving = false }: SortableCardProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging, isOver } =
     useSortable({ id: card.id, data: { type: 'card' } })
 
@@ -181,11 +182,12 @@ export function SortableCard({ card, isDone, index, onOpen }: SortableCardProps)
     <div
       ref={setNodeRef}
       style={style}
-      className={`card-slot${isDragging ? ' is-dragging' : ''}${isOver && !isDragging ? ' is-over' : ''}`}
+      data-card-id={card.id}
+      className={`card-slot${isDragging ? ' is-dragging' : ''}${isOver && !isDragging ? ' is-over' : ''}${leaving ? ' is-leaving' : ''}`}
       {...attributes}
       {...listeners}
       onClick={() => {
-        if (!isDragging) onOpen(card.id)
+        if (!isDragging && !leaving) onOpen(card.id)
       }}
     >
       <CardView card={card} isDone={isDone} index={index} onOpen={onOpen} />

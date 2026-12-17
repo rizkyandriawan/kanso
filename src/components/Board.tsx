@@ -20,7 +20,7 @@ import {
   horizontalListSortingStrategy,
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable'
-import type { BoardState, Card, Column } from '../types'
+import type { BoardState, Card, CardPullUp, Column } from '../types'
 import { findColumnOfCard, moveCardToColumn } from '../lib/board'
 import { playSound } from '../lib/sound'
 import { AddSection } from './AddSection'
@@ -32,6 +32,8 @@ interface BoardProps {
   setBoard: Dispatch<SetStateAction<BoardState>>
   matches: (card: Card) => boolean
   filterActive: boolean
+  leavingCardIds: Set<string>
+  leavingColumnIds: Set<string>
   onOpenCard: (cardId: string) => void
   onQuickAdd: (columnId: string, title: string, labelId: string) => void
   onRenameColumn: (columnId: string, title: string) => void
@@ -102,6 +104,8 @@ export function Board({
   setBoard,
   matches,
   filterActive,
+  leavingCardIds,
+  leavingColumnIds,
   onOpenCard,
   onQuickAdd,
   onRenameColumn,
@@ -110,8 +114,11 @@ export function Board({
   onShipped,
 }: BoardProps) {
   const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null)
+  const [pullUps, setPullUps] = useState<Record<string, CardPullUp>>({})
   const dragSnapshot = useRef<BoardState | null>(null)
   const justDragged = useRef(false)
+  const activeCardHeight = useRef(0)
+  const pullUpNonce = useRef(0)
 
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
@@ -132,14 +139,20 @@ export function Board({
 
   const handleDragStart = (event: DragStartEvent) => {
     const type = event.active.data.current?.type
+    const id = String(event.active.id)
     dragSnapshot.current = board
     justDragged.current = true
+    const slot =
+      type === 'card'
+        ? document.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(id)}"]`)
+        : null
+    activeCardHeight.current = slot?.getBoundingClientRect().height ?? 0
     const width =
       event.active.rect.current.initial?.width ?? (type === 'column' ? 312 : 300)
     if (type === 'column') {
-      setActiveDrag({ type: 'column', id: String(event.active.id), width })
+      setActiveDrag({ type: 'column', id, width })
     } else {
-      setActiveDrag({ type: 'card', id: String(event.active.id), width })
+      setActiveDrag({ type: 'card', id, width })
     }
     playSound('pick')
   }
@@ -152,6 +165,24 @@ export function Board({
     const overId = String(over.id)
     if (activeId === overId) return
     const overType = over.data.current?.type
+
+    const fromColumn = findColumnOfCard(board.columns, activeId)
+    const toColumn =
+      overType === 'column'
+        ? board.columns.find((column) => column.id === overId)
+        : findColumnOfCard(board.columns, overId)
+    if (fromColumn && toColumn && toColumn.id !== fromColumn.id) {
+      const fromIndex = fromColumn.cardIds.indexOf(activeId)
+      const belowIds = fromColumn.cardIds.slice(fromIndex + 1)
+      const height = activeCardHeight.current
+      if (belowIds.length > 0 && height > 0) {
+        const nonce = ++pullUpNonce.current
+        setPullUps((prev) => ({
+          ...prev,
+          [fromColumn.id]: { nonce, belowIds, height },
+        }))
+      }
+    }
 
     setBoard((prev) => {
       const fromColumn = findColumnOfCard(prev.columns, activeId)
@@ -299,6 +330,9 @@ export function Board({
                 cards={cards}
                 totalCount={column.cardIds.length}
                 filterActive={filterActive}
+                leaving={leavingColumnIds.has(column.id)}
+                leavingCardIds={leavingCardIds}
+                pullUp={pullUps[column.id]}
                 onOpenCard={handleOpenCard}
                 onQuickAdd={onQuickAdd}
                 onRename={onRenameColumn}

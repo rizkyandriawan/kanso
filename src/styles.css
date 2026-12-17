@@ -330,6 +330,7 @@ kbd {
   font-size: 12px;
   font-weight: 700;
   line-height: 1;
+  animation: fadeIn 0.2s ease backwards;
 }
 
 .search-clear {
@@ -341,6 +342,7 @@ kbd {
   border-radius: 8px;
   background: color-mix(in srgb, var(--ink) 7%, transparent);
   color: var(--ink-soft);
+  animation: popIn 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
   transition:
     background 0.2s,
     transform 0.2s;
@@ -1014,6 +1016,7 @@ kbd {
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+  animation: fadeIn 0.3s ease backwards;
 }
 
 .filter-summary {
@@ -1410,6 +1413,7 @@ kbd {
   background: color-mix(in srgb, var(--card) 28%, transparent);
   color: var(--ink-faint);
   text-align: center;
+  animation: fadeIn 0.3s ease backwards;
 }
 
 .col-empty svg {
@@ -2726,6 +2730,7 @@ kbd {
   border-radius: 50%;
   background: color-mix(in srgb, var(--ink) 7%, transparent);
   color: var(--ink-soft);
+  animation: popIn 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
   transition:
     background 0.2s,
     color 0.2s,
@@ -3568,6 +3573,61 @@ kbd {
   }
 }
 
+@keyframes fadeOut {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes drawerOut {
+  to {
+    opacity: 0;
+    transform: translateX(48px) scale(0.975);
+  }
+}
+
+@keyframes drawerOutMobile {
+  to {
+    opacity: 0;
+    transform: translateY(48px);
+  }
+}
+
+@keyframes toastOut {
+  to {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+}
+
+@keyframes menuOut {
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+}
+
+@keyframes composerOut {
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+
+@keyframes cardOut {
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.95);
+  }
+}
+
+@keyframes columnOut {
+  to {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+}
+
 @keyframes confettiFly {
   0% {
     opacity: 0;
@@ -3583,6 +3643,56 @@ kbd {
     opacity: 0;
     transform: translate(var(--dx), calc(var(--dy) + 92px)) rotate(var(--rot)) scale(1);
   }
+}
+
+/* ============================================================
+   Exit transitions
+   ============================================================ */
+.drawer-layer.is-closing {
+  pointer-events: none;
+}
+
+.drawer-layer.is-closing .drawer-backdrop {
+  animation: fadeOut 0.22s ease forwards;
+}
+
+.drawer-layer.is-closing .drawer {
+  animation: drawerOut 0.22s cubic-bezier(0.4, 0, 0.75, 0.4) forwards;
+}
+
+.popover-menu.is-closing {
+  pointer-events: none;
+  animation: menuOut 0.12s cubic-bezier(0.4, 0, 0.8, 0.6) forwards;
+}
+
+.composer.is-closing,
+.add-section-form.is-closing {
+  pointer-events: none;
+  animation: composerOut 0.16s cubic-bezier(0.4, 0, 0.8, 0.6) forwards;
+}
+
+.add-section.is-returning {
+  animation: popIn 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+.toast.is-leaving {
+  pointer-events: none;
+  animation: toastOut 0.18s cubic-bezier(0.4, 0, 0.8, 0.6) forwards;
+}
+
+.toast.is-leaving .toast-timer {
+  animation-play-state: paused;
+}
+
+.card-slot.is-leaving {
+  pointer-events: none;
+  animation: cardOut 0.16s cubic-bezier(0.4, 0, 0.8, 0.6) forwards;
+}
+
+.column.is-leaving {
+  pointer-events: none;
+  animation: columnOut 0.18s cubic-bezier(0.4, 0, 0.8, 0.6) forwards;
+  animation-delay: 0s;
 }
 
 /* ============================================================
@@ -3829,6 +3939,10 @@ kbd {
     border: none;
     border-radius: 0;
     animation: drawerInMobile 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+
+  .drawer-layer.is-closing .drawer {
+    animation: drawerOutMobile 0.22s cubic-bezier(0.4, 0, 0.75, 0.4) forwards;
   }
 
   .drawer-cover {
