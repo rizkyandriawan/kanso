@@ -4,6 +4,18 @@ A calm, editorial kanban board demo. Frontend only, no backend — everything li
 
 Built to feel good as much as look good: drag cards and lanes around, get confetti when something ships, and hear soft synthesized sounds along the way.
 
+![Kanso in motion — open a card, drag it to Shipped, switch to dark mode](docs/screenshots/demo.gif)
+
+## Screenshots
+
+![Kanso board in light mode](docs/screenshots/board-light.webp)
+
+| Dark mode | Card drawer |
+| --- | --- |
+| ![Kanso board in dark mode](docs/screenshots/board-dark.webp) | ![Card detail drawer](docs/screenshots/card-drawer.webp) |
+
+<img src="docs/screenshots/mobile-board.webp" alt="Kanso on a phone" width="300" />
+
 ## Features
 
 - **Warm editorial design** — Manrope + Instrument Serif, paper-toned surfaces, and light/dark themes with an animated circular View Transition. The theme is painted before first render, so there is no flash.
@@ -61,7 +73,7 @@ src/
                      AddSection, Confetti, Toasts, and small presentational pieces
   data/seed.ts       Seed board: "Product launch" with sample columns, cards, labels, people
   data/covers.ts     Cover image metadata
-  hooks/             useClickOutside, useCountUp
+  hooks/             useClickOutside, useCountUp, usePresence
   lib/               board helpers, dates, ids, sound synthesis, storage
   styles.css         Design tokens and all component styles
   types.ts           Board, column, card, label, and person types
